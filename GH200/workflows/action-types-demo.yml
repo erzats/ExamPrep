@@ -1,0 +1,26 @@
+name: Course action types
+on: [workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: js
+        uses: ./GH200/actions/javascript
+        with:
+          student: Learner
+      - id: container
+        uses: ./GH200/actions/docker
+        with:
+          student: Learner
+      - env:
+          JS_GREETING: ${{ steps.js.outputs.greeting }}
+          DOCKER_GREETING: ${{ steps.container.outputs.greeting }}
+        run: |
+          printf '%s\n' "$JS_GREETING"
+          test "$JS_GREETING" = "$DOCKER_GREETING"

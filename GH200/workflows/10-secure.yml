@@ -1,0 +1,127 @@
+name: Course CI
+on:
+  push:
+    branches: [main]
+    paths: ['GH200/app/**', 'GH200/actions/**', '.github/workflows/**']
+  pull_request:
+    branches: [main]
+    paths: ['GH200/app/**', 'GH200/actions/**', '.github/workflows/**']
+  workflow_dispatch:
+    inputs:
+      verbose:
+        description: Show extra diagnostics
+        type: boolean
+        required: false
+        default: false
+      deploy:
+        description: Run the protected deployment simulation
+        type: boolean
+        required: false
+        default: false
+  schedule:
+    - cron: '17 8 * * 1'
+  repository_dispatch:
+    types: [course-check]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+    working-directory: GH200/app
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    uses: ./.github/workflows/course-reusable.yml
+    with:
+      node_version: ${{ matrix.node }}
+    secrets:
+      demo_token: ${{ secrets.COURSE_DEMO_TOKEN }}
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: course
+          POSTGRES_PASSWORD: course
+          POSTGRES_DB: course
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Query the service container
+        env:
+          SERVICE_ID: ${{ job.services.postgres.id }}
+        run: docker exec "$SERVICE_ID" psql -U course -d course -tAc 'SELECT 1'
+  package:
+    needs: [test, database]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - name: Build the tested revision
+        env:
+          BUILD_COMMIT: ${{ needs.test.outputs.tested_sha }}
+        run: npm run build
+      - name: Summarize with our composite action
+        id: summary
+        uses: ./GH200/actions/report
+        with:
+          report-path: GH200/app/dist/report.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: course-report
+          path: GH200/app/dist/report.json
+          if-no-files-found: error
+          retention-days: 3
+  inspect:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: course-report
+          path: downloaded
+      - run: cat downloaded/report.json
+  deploy-demo:
+    needs: [test, database, package]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: course-demo
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: course-report
+          path: downloaded
+      - run: |
+          sha256sum downloaded/report.json
+          echo 'Simulation complete: no external deployment was performed.'

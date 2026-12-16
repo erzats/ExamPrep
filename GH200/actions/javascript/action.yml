@@ -1,0 +1,12 @@
+name: Course JavaScript greeting
+description: Demonstrate a dependency-free JavaScript action
+inputs:
+  student:
+    description: A short single-line name
+    default: Learner
+outputs:
+  greeting:
+    description: A validated greeting
+runs:
+  using: node24
+  main: index.cjs

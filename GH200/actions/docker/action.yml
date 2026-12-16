@@ -1,0 +1,14 @@
+name: Course Docker greeting
+description: Demonstrate container action argument and output plumbing
+inputs:
+  student:
+    description: A short single-line name
+    default: Learner
+outputs:
+  greeting:
+    description: A validated greeting
+runs:
+  using: docker
+  image: Dockerfile
+  args:
+    - ${{ inputs.student }}
